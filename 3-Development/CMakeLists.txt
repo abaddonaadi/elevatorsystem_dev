@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.10)
 
 project(IntelligentElevatorSystem LANGUAGES CXX)
@@ -20,6 +19,12 @@ add_executable(elevator_system
     src/requests/HallRequest.cpp
     src/requests/CabinRequest.cpp
     src/requests/RequestRegistry.cpp
+
+    # Elevator Subsystems
+    src/subsystems/LoadManager.cpp
+    src/subsystems/DoorController.cpp
+    src/subsystems/MovementController.cpp
+    src/subsystems/SafetyMonitor.cpp
 )
 
 target_include_directories(elevator_system PRIVATE
