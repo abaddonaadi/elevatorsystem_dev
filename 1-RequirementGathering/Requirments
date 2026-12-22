@@ -1,0 +1,22 @@
+BASIC REQUIREMENTS:-
+
+FR-01 : The building has 3 elevators
+FR-02 : All elevators can serve the building's configured floor
+FR-03 : A passenger can request an elevator from any floor
+FR-04 : A passenger can select a destination inside an elevator
+FR-05 : A central dispatcher allocates request to elevators
+FR-06 : Elevators should avoid unnecessary direction change
+FR-07 : Multiple destination requests can be handled in one journey
+FR-08 : Elevators must respect safety condition before moving.
+FR-09 : The system should handle elevator faults
+FR-10 : The system should continue operating when one one elevator becomes unavailable, where safe.
+
+IMPLEMENTATION REQUIREMENTS:-
+
+IR-01 : Elevator moves one floor at a time
+IR-02 : Each floor traverseal takes 1.5 simulated seconds
+IR-03 : The elevator cannot skip floors
+IR-04 : The elevator cannot change direction while moving
+IR-05 : It must stop at scheduled floors
+IR-06 : A movement command is permitted only when all movement safety interlocks are satisfied.
+
