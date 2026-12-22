@@ -1,151 +1,155 @@
 #include <iostream>
+#include <functional>
 #include <stdexcept>
 
 #include "common/Constants.h"
 
 #include "core/Elevator.h"
-#include "core/Passenger.h"
 
-#include "subsystems/LoadManager.h"
-#include "subsystems/DoorController.h"
 #include "subsystems/MovementController.h"
+#include "subsystems/DoorController.h"
+#include "subsystems/LoadManager.h"
 #include "subsystems/SafetyMonitor.h"
+
+#include "simulation/SimulationEngine.h"
+#include "simulation/SimulatedSensorProvider.h"
 
 using namespace ElevatorSystem;
 
 int main()
 {
-    std::cout << std::boolalpha;
+    SimulationEngine engine;
+
+    SimulatedSensorProvider sensor(engine);
 
     Elevator elevator(1, 0);
 
-    LoadManager load;
+    MovementController movement;
 
     DoorController door;
 
-    MovementController movement;
+    LoadManager load;
 
     SafetyMonitor safety(door, load);
 
+    std::cout << std::boolalpha;
 
-    // ========================================
-    // TEST 1: Passenger boarding
-    // ========================================
-
-    std::cout << "\n===== LOAD MANAGER =====\n";
-
-    door.open();
-    door.onOpeningComplete();
-
-    Passenger p1(1, 75.0);
-    Passenger p2(2, 85.0);
-    Passenger p3(3, 90.0);
-
-    load.addPassenger(p1);
-    load.addPassenger(p2);
-    load.addPassenger(p3);
-
-    std::cout << "Passenger count: "
-              << load.getPassengerCount() << '\n';
-
-    std::cout << "Current load: "
-              << load.getCurrentLoadKg() << " kg\n";
-
-    std::cout << "Remaining capacity: "
-              << load.getRemainingCapacityKg()
-              << " kg\n";
-
-    std::cout << "Overloaded: "
-              << load.isOverloaded() << '\n';
-
-
-    // ========================================
-    // TEST 2: Door obstruction
-    // ========================================
-
-    std::cout << "\n===== DOOR CONTROLLER =====\n";
-
-    std::cout << "Door open: "
-              << door.isOpen() << '\n';
-
-    std::cout << "Can move: "
-              << safety.canMove() << '\n';
-
-    door.close();
-
-    door.onObstructionDetected();
-
-    std::cout << "Obstruction detected: "
-              << door.isObstructed() << '\n';
-
-    std::cout << "Door reopening: "
-              << (door.getDoorState() ==
-                  DoorState::OPENING)
-              << '\n';
-
-    door.onObstructionCleared();
-
-    door.onOpeningComplete();
-
-    door.close();
-
-    door.onClosingComplete();
-
-    std::cout << "Door closed and locked: "
-              << door.isClosedAndLocked() << '\n';
-
-
-    // ========================================
-    // TEST 3: Elevator movement
-    // ========================================
-
-    std::cout << "\n===== MOVEMENT CONTROLLER =====\n";
-
-    if (safety.canMove() &&
-        movement.startMoving(
-            elevator.getCurrentFloor(), 5))
+    // Helper function for timestamped logging
+    auto log = [&](const char* message)
     {
-        elevator.setMotionState(
-            ElevatorState::MOVING_UP,
-            Direction::UP);
+        std::cout << "["
+                  << engine.getCurrentTime().count()
+                  << " ms] "
+                  << message
+                  << '\n';
+    };
 
-        while (movement.isMoving())
+
+    // =========================================
+    // Door operation callback
+    // =========================================
+
+    auto operateDoor = [&]()
+    {
+        if (movement.isMoving() || !door.open())
         {
-            if (!safety.canMove())
-            {
-                movement.stop();
-
-                elevator.setMotionState(
-                    ElevatorState::EMERGENCY_STOP,
-                    Direction::NONE);
-
-                break;
-            }
-
-            // Placeholder for future sensor event
-            int reportedFloor =
-                movement.getExpectedNextFloor();
-
-            if (!movement.onFloorReached(reportedFloor))
-            {
-                safety.reportFault(
-                    FaultType::SYSTEM_FAULT);
-
-                movement.stop();
-
-                elevator.setMotionState(
-                    ElevatorState::OUT_OF_SERVICE,
-                    Direction::NONE);
-
-                break;
-            }
-
-            elevator.updateFloor(reportedFloor);
-
-            std::cout << "Reached floor: "
-                      << elevator.getCurrentFloor()
-                      << '\n';
+            throw std::logic_error(
+                "Cannot open elevator door");
         }
+
+        elevator.setMotionState(
+            ElevatorState::DOOR_OPENING,
+            Direction::NONE);
+
+        log("Door opening started");
+
+        sensor.requestDoorOpening(
+            [&]()
+            {
+                if (!door.onOpeningComplete())
+                {
+                    throw std::logic_error(
+                        "Invalid door opening event");
+                }
+
+                elevator.setMotionState(
+                    ElevatorState::DOOR_OPEN,
+                    Direction::NONE);
+
+                log("Door fully open");
+
+                engine.schedule(
+                    Constants::DOOR_DWELL_TIME,
+
+                    [&]()
+                    {
+                        if (load.isOverloaded() ||
+                            !door.close())
+                        {
+                            log("Door closing blocked");
+
+                            return;
+                        }
+
+                        elevator.setMotionState(
+                            ElevatorState::DOOR_CLOSING,
+                            Direction::NONE);
+
+                        log("Door closing started");
+
+                        sensor.requestDoorClosing(
+                            [&]()
+                            {
+                                if (!door.onClosingComplete())
+                                {
+                                    throw std::logic_error(
+                                        "Invalid door closing event");
+                                }
+
+                                elevator.setMotionState(
+                                    ElevatorState::IDLE,
+                                    Direction::NONE);
+
+                                log("Door closed and locked");
+                                log("Elevator is IDLE");
+                            });
+                    });
+            });
+    };
+
+
+    // =========================================
+    // Floor arrival callback
+    // =========================================
+
+    std::function<void(int)> onFloorReached;
+
+    onFloorReached = [&](int floor)
+    {
+        if (!safety.canMove() ||
+            !movement.onFloorReached(floor))
+        {
+            movement.stop();
+
+            safety.reportFault(
+                FaultType::SYSTEM_FAULT);
+
+            elevator.setMotionState(
+                ElevatorState::OUT_OF_SERVICE,
+                Direction::NONE);
+
+            log("Movement stopped due to fault");
+
+            return;
+        }
+
+        elevator.updateFloor(floor);
+
+        std::cout << "["
+                  << engine.getCurrentTime().count()
+                  << " ms] Reached floor: "
+                  << elevator.getCurrentFloor()
+                  << '\n';
 
         if (movement.hasReachedTarget())
         {
@@ -153,86 +157,48 @@ int main()
                 ElevatorState::IDLE,
                 Direction::NONE);
 
-            std::cout << "Destination reached!\n";
+            log("Destination reached");
+
+            operateDoor();
         }
-    }
+        else
+        {
+            sensor.requestFloorArrival(
+                movement.getExpectedNextFloor(),
+                onFloorReached);
+        }
+    };
 
 
-    // ========================================
-    // TEST 4: Overload detection
-    // ========================================
+    // =========================================
+    // Start elevator movement
+    // =========================================
 
-    std::cout << "\n===== OVERLOAD TEST =====\n";
-
-    door.open();
-    door.onOpeningComplete();
-
-    // Add simulated passengers until overloaded
-    for (PassengerId id = 4; id <= 12; ++id)
+    if (safety.canMove() &&
+        movement.startMoving(
+            elevator.getCurrentFloor(), 3))
     {
-        load.addPassenger(Passenger(id, 100.0));
+        elevator.setMotionState(
+            ElevatorState::MOVING_UP,
+            Direction::UP);
+
+        log("Elevator started moving");
+
+        sensor.requestFloorArrival(
+            movement.getExpectedNextFloor(),
+            onFloorReached);
     }
 
-    std::cout << "Current load: "
-              << load.getCurrentLoadKg() << " kg\n";
 
-    std::cout << "Overloaded: "
-              << load.isOverloaded() << '\n';
+    // =========================================
+    // Execute simulation
+    // =========================================
 
-    // Inspect the load-related safety condition
-    std::cout << "Overload safety violation: "
-              << safety.checkOverload() << '\n';
+    engine.run();
 
-    std::cout << "Can move: "
-              << safety.canMove() << '\n';
-
-    load.removePassenger(12);
-
-    std::cout << "Load after passenger leaves: "
-              << load.getCurrentLoadKg() << " kg\n";
-
-    door.close();
-    door.onClosingComplete();
-
-    std::cout << "Can move after recovery: "
-              << safety.canMove() << '\n';
-
-
-    // ========================================
-    // TEST 5: Fault and emergency stop
-    // ========================================
-
-    std::cout << "\n===== SAFETY MONITOR =====\n";
-
-    safety.reportFault(FaultType::POWER_FAILURE);
-
-    safety.reportFault(
-        FaultType::COMMUNICATION_FAILURE);
-
-    std::cout << "Can move with active faults: "
-              << safety.canMove() << '\n';
-
-    safety.recoverFromFault(
-        FaultType::POWER_FAILURE, true);
-
-    std::cout << "Can move after one fault recovery: "
-              << safety.canMove() << '\n';
-
-    safety.recoverFromFault(
-        FaultType::COMMUNICATION_FAILURE, true);
-
-    std::cout << "Can move after all fault recoveries: "
-              << safety.canMove() << '\n';
-
-    safety.activateEmergencyStop();
-
-    std::cout << "Can move during emergency stop: "
-              << safety.canMove() << '\n';
-
-    safety.resetEmergencyStop(true);
-
-    std::cout << "Can move after emergency reset: "
-              << safety.canMove() << '\n';
+    std::cout << "\nSimulation completed in "
+              << engine.getCurrentTime().count()
+              << " simulated milliseconds\n";
 
     return 0;
 }

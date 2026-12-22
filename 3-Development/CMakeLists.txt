@@ -25,6 +25,10 @@ add_executable(elevator_system
     src/subsystems/DoorController.cpp
     src/subsystems/MovementController.cpp
     src/subsystems/SafetyMonitor.cpp
+
+    # Simulation Infrastructure
+    src/simulation/SimulationEngine.cpp
+    src/simulation/SimulatedSensorProvider.cpp
 )
 
 target_include_directories(elevator_system PRIVATE
