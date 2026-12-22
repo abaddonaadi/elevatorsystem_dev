@@ -1,4 +1,6 @@
+
 cmake_minimum_required(VERSION 3.10)
+
 project(IntelligentElevatorSystem LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 14)
@@ -6,13 +8,26 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(elevator_system
+
     src/main.cpp
+
+    # Core
     src/core/Passenger.cpp
     src/core/Elevator.cpp
+
+    # Request Management
+    src/requests/Request.cpp
+    src/requests/HallRequest.cpp
+    src/requests/CabinRequest.cpp
+    src/requests/RequestRegistry.cpp
 )
 
 target_include_directories(elevator_system PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-target_compile_options(elevator_system PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_options(elevator_system PRIVATE
+    -Wall
+    -Wextra
+    -Wpedantic
+)

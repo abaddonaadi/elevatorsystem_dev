@@ -1,35 +1,90 @@
-#include <iostream>
-#include <vector>
 
-#include "common/Constants.h"
-#include "core/Elevator.h"
-#include "core/Passenger.h"
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+
+#include "requests/HallRequest.h"
+#include "requests/CabinRequest.h"
+#include "requests/RequestRegistry.h"
 
 using namespace ElevatorSystem;
 
 int main()
 {
-    std::cout << "Intelligent Elevator Management System\n";
-    std::cout << "--------------------------------------\n";
-    std::cout << "Total Floors: " << Constants::TOTAL_FLOORS << '\n';
-    std::cout << "Total Elevators: " << Constants::TOTAL_ELEVATORS << '\n';
-
-    std::vector<Elevator> elevators;
-    for (int i = 1; i <= Constants::TOTAL_ELEVATORS; ++i)
+    try
     {
-        elevators.emplace_back(i, 0);
+        RequestRegistry registry;
+
+        // Create hall requests
+        registry.addRequest(
+            std::make_unique<HallRequest>(
+                1, 5, Direction::UP));
+
+        registry.addRequest(
+            std::make_unique<HallRequest>(
+                2, 8, Direction::DOWN));
+
+        // Create a cabin request
+        registry.addRequest(
+            std::make_unique<CabinRequest>(
+                3, 12, 1));
+
+        std::cout << "Total requests: "
+                  << registry.getRequestCount()
+                  << '\n';
+
+        // Print pending requests
+        std::cout << "\nPending requests:\n";
+
+        for (RequestId id :
+             registry.getPendingRequests())
+        {
+            const Request* request =
+                registry.getRequest(id);
+
+            std::cout << "Request ID: "
+                      << request->getId()
+                      << ", Floor: "
+                      << request->getFloor()
+                      << ", Type: ";
+
+            if (request->getType() ==
+                RequestType::HALL)
+            {
+                std::cout << "HALL";
+            }
+            else
+            {
+                std::cout << "CABIN";
+            }
+
+            std::cout << '\n';
+        }
+
+        // Simulate request lifecycle
+        registry.markAssigned(1);
+        std::cout << "\nRequest 1 assigned\n";
+
+        registry.markInProgress(1);
+        std::cout << "Request 1 in progress\n";
+
+        registry.markCompleted(1);
+        std::cout << "Request 1 completed\n";
+
+        // Remove completed requests
+        registry.removeCompletedRequests();
+
+        std::cout << "\nRemaining requests: "
+                  << registry.getRequestCount()
+                  << '\n';
     }
-    for (const auto& elevator : elevators)
+    catch (const std::exception& e)
     {
-        std::cout << "Elevator " << elevator.getId()
-                  << " initialized at floor " << elevator.getCurrentFloor() << '\n';
+        std::cerr << "Error: "
+                  << e.what() << '\n';
+
+        return 1;
     }
 
-    Passenger passenger1(1, 75.0);
-    Passenger passenger2(2, 85.0);
-    std::cout << "\nPassenger " << passenger1.getId()
-              << " weight: " << passenger1.getWeightKg() << " kg\n";
-    std::cout << "Passenger " << passenger2.getId()
-              << " weight: " << passenger2.getWeightKg() << " kg\n";
     return 0;
 }
