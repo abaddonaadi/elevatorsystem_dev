@@ -1,15 +1,7 @@
 #include <iostream>
-#include <memory>
 #include <stdexcept>
 
-#include "controllers/ElevatorController.h"
-
-#include "requests/HallRequest.h"
-#include "requests/CabinRequest.h"
-#include "requests/RequestRegistry.h"
-
-#include "simulation/SimulationEngine.h"
-#include "simulation/SimulatedSensorProvider.h"
+#include "core/ElevatorManagementSystem.h"
 
 using namespace ElevatorSystem;
 
@@ -17,146 +9,195 @@ int main()
 {
     try
     {
-        SimulationEngine engine;
-
-        SimulatedSensorProvider sensor(engine);
-
-        RequestRegistry registry;
-
-        ElevatorController controller(
-            1,
-            0,
-            registry,
-            engine,
-            sensor);
+        ElevatorManagementSystem system;
 
 
-        // =========================================
-        // TEST 1: HALL REQUEST
-        // =========================================
+        // =============================================
+        // TEST 1: INITIAL SYSTEM STATUS
+        // =============================================
 
-        std::cout << "\n===== HALL REQUEST =====\n";
+        std::cout << "\n===== INITIAL STATUS =====\n";
 
-        registry.addRequest(
-            std::make_unique<HallRequest>(
-                1, 3, Direction::UP));
+        system.printSystemStatus();
 
-        if (!controller.acceptRequest(1))
+
+        // =============================================
+        // TEST 2: MULTIPLE HALL REQUESTS
+        // =============================================
+
+        std::cout << "\n===== HALL REQUESTS =====\n";
+
+        RequestId request1 =
+            system.submitHallRequest(
+                3,
+                Direction::UP);
+
+        RequestId request2 =
+            system.submitHallRequest(
+                8,
+                Direction::DOWN);
+
+        RequestId request3 =
+            system.submitHallRequest(
+                -2,
+                Direction::DOWN);
+
+
+        system.printSystemStatus();
+
+
+        // =============================================
+        // TEST 3: PASSENGER BOARDING
+        // ELEVATOR 3 AT FLOOR -2
+        // =============================================
+
+        // Floor traversal: 3000 ms
+        // Door opening:    3000 ms
+
+        system.advance(SimTime{6000});
+
+        if (!system.boardPassenger(
+                3, Passenger(103, 90.0)))
         {
             throw std::runtime_error(
-                "Failed to accept request 1");
-        }
-
-        // Advance until doors open at floor 3
-        engine.advance(SimTime{7500});
-
-
-        // =========================================
-        // TEST 2: PASSENGER BOARDING
-        // =========================================
-
-        std::cout << "\n===== PASSENGER BOARDING =====\n";
-
-        Passenger passenger(1, 80.0);
-
-        if (!controller.boardPassenger(passenger))
-        {
-            throw std::runtime_error(
-                "Passenger boarding failed");
-        }
-
-        // Passenger selects floor 6
-        registry.addRequest(
-            std::make_unique<CabinRequest>(
-                2, 6, 1));
-
-        if (!controller.acceptRequest(2))
-        {
-            throw std::runtime_error(
-                "Failed to accept request 2");
+                "Elevator 3 boarding failed");
         }
 
 
-        // =========================================
-        // TEST 3: ADDITIONAL HALL REQUESTS
-        // =========================================
+        // =============================================
+        // TEST 4: PASSENGER BOARDING
+        // ELEVATOR 1 AT FLOOR 3
+        // =============================================
 
-        std::cout << "\n===== ADDITIONAL REQUESTS =====\n";
+        system.advance(SimTime{1500});
 
-        registry.addRequest(
-            std::make_unique<HallRequest>(
-                3, 8, Direction::DOWN));
-
-        if (!controller.acceptRequest(3))
+        if (!system.boardPassenger(
+                1, Passenger(101, 75.0)))
         {
             throw std::runtime_error(
-                "Failed to accept request 3");
-        }
-
-        registry.addRequest(
-            std::make_unique<HallRequest>(
-                4, 10, Direction::UP));
-
-        if (!controller.acceptRequest(4))
-        {
-            throw std::runtime_error(
-                "Failed to accept request 4");
+                "Elevator 1 boarding failed");
         }
 
 
-        // =========================================
-        // TEST 4: PASSENGER ALIGHTING
-        // =========================================
+        // =============================================
+        // TEST 5: CABIN REQUESTS
+        // =============================================
 
-        engine.advance(SimTime{15500});
+        RequestId request4 =
+            system.submitCabinRequest(
+                1, 12);
 
-        if (!controller.removePassenger(1))
+        RequestId request6 =
+            system.submitCabinRequest(
+                3, -4);
+
+
+        // =============================================
+        // TEST 6: PASSENGER BOARDING
+        // ELEVATOR 2 AT FLOOR 8
+        // =============================================
+
+        // Current time: 7500 ms
+        // Elevator 2 doors open at 15000 ms
+
+        system.advance(SimTime{7500});
+
+        if (!system.boardPassenger(
+                2, Passenger(102, 85.0)))
         {
             throw std::runtime_error(
-                "Passenger alighting failed");
+                "Elevator 2 boarding failed");
+        }
+
+        RequestId request5 =
+            system.submitCabinRequest(
+                2, 0);
+
+
+        // =============================================
+        // TEST 7: PASSENGER ALIGHTING
+        // =============================================
+
+        // Elevator 3 reaches floor -4 at 17000 ms
+        // Doors open at 20000 ms
+
+        system.advance(SimTime{5000});
+
+        if (!system.removePassenger(3, 103))
+        {
+            throw std::runtime_error(
+                "Elevator 3 alighting failed");
         }
 
 
-        // =========================================
-        // TEST 5: REMAINING SIMULATION
-        // =========================================
+        // Elevator 1 reaches floor 12 at 29000 ms
+        // Doors open at 32000 ms
 
-        std::cout << "\n===== RUN SIMULATION =====\n";
+        system.advance(SimTime{12000});
 
-        engine.run();
+        if (!system.removePassenger(1, 101))
+        {
+            throw std::runtime_error(
+                "Elevator 1 alighting failed");
+        }
 
 
-        // =========================================
-        // FINAL SYSTEM STATUS
-        // =========================================
+        // Elevator 2 reaches floor 0 at 35000 ms
+        // Doors open at 38000 ms
 
-        std::cout << "\n===== FINAL STATUS =====\n";
+        system.advance(SimTime{6000});
 
-        std::cout << "Elevator ID: "
-                  << controller.getId()
-                  << '\n';
+        if (!system.removePassenger(2, 102))
+        {
+            throw std::runtime_error(
+                "Elevator 2 alighting failed");
+        }
 
-        std::cout << "Current floor: "
-                  << controller.getCurrentFloor()
-                  << '\n';
 
-        std::cout << "Pending requests: "
-                  << controller.getPendingRequestCount()
-                  << '\n';
+        // =============================================
+        // TEST 8: COMPLETE REMAINING OPERATIONS
+        // =============================================
 
-        std::cout << "Current load: "
-                  << controller.getCurrentLoadKg()
-                  << " kg\n";
+        std::cout
+            << "\n===== RUN REMAINING SIMULATION =====\n";
+
+        system.run();
+
+
+        // =============================================
+        // TEST 9: FINAL REQUEST STATUS
+        // =============================================
+
+        std::cout
+            << "\n===== FINAL REQUEST STATUS =====\n";
+
+        system.printRequestStatus(request1);
+        system.printRequestStatus(request2);
+        system.printRequestStatus(request3);
+        system.printRequestStatus(request4);
+        system.printRequestStatus(request5);
+        system.printRequestStatus(request6);
+
+
+        // =============================================
+        // TEST 10: FINAL SYSTEM STATUS
+        // =============================================
+
+        system.printSystemStatus();
+
+
+        // =============================================
+        // TEST 11: CLEANUP
+        // =============================================
+
+        system.cleanupCompletedRequests();
+
+        std::cout
+            << "\n===== SIMULATION COMPLETED =====\n";
 
         std::cout << "Total simulation time: "
-                  << engine.getCurrentTime().count()
+                  << system.getCurrentTime().count()
                   << " ms\n";
-
-        registry.removeCompletedRequests();
-
-        std::cout << "Remaining registry requests: "
-                  << registry.getRequestCount()
-                  << '\n';
     }
     catch (const std::exception& e)
     {

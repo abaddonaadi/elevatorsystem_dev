@@ -15,6 +15,7 @@ add_executable(elevator_system
     # Core
     src/core/Passenger.cpp
     src/core/Elevator.cpp
+    src/core/ElevatorManagementSystem.cpp
 
     # Request Management
     src/requests/Request.cpp
@@ -32,8 +33,9 @@ add_executable(elevator_system
     src/simulation/SimulationEngine.cpp
     src/simulation/SimulatedSensorProvider.cpp
 
-    # Elevator Controllers
+    # Controllers
     src/controllers/ElevatorController.cpp
+    src/controllers/RequestDispatcher.cpp
 )
 
 # Header file locations
