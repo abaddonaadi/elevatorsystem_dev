@@ -1,15 +1,12 @@
 #include <iostream>
-#include <functional>
+#include <memory>
 #include <stdexcept>
 
-#include "common/Constants.h"
+#include "controllers/ElevatorController.h"
 
-#include "core/Elevator.h"
-
-#include "subsystems/MovementController.h"
-#include "subsystems/DoorController.h"
-#include "subsystems/LoadManager.h"
-#include "subsystems/SafetyMonitor.h"
+#include "requests/HallRequest.h"
+#include "requests/CabinRequest.h"
+#include "requests/RequestRegistry.h"
 
 #include "simulation/SimulationEngine.h"
 #include "simulation/SimulatedSensorProvider.h"
@@ -18,187 +15,157 @@ using namespace ElevatorSystem;
 
 int main()
 {
-    SimulationEngine engine;
-
-    SimulatedSensorProvider sensor(engine);
-
-    Elevator elevator(1, 0);
-
-    MovementController movement;
-
-    DoorController door;
-
-    LoadManager load;
-
-    SafetyMonitor safety(door, load);
-
-    std::cout << std::boolalpha;
-
-    // Helper function for timestamped logging
-    auto log = [&](const char* message)
+    try
     {
-        std::cout << "["
-                  << engine.getCurrentTime().count()
-                  << " ms] "
-                  << message
-                  << '\n';
-    };
+        SimulationEngine engine;
+
+        SimulatedSensorProvider sensor(engine);
+
+        RequestRegistry registry;
+
+        ElevatorController controller(
+            1,
+            0,
+            registry,
+            engine,
+            sensor);
 
 
-    // =========================================
-    // Door operation callback
-    // =========================================
+        // =========================================
+        // TEST 1: HALL REQUEST
+        // =========================================
 
-    auto operateDoor = [&]()
-    {
-        if (movement.isMoving() || !door.open())
+        std::cout << "\n===== HALL REQUEST =====\n";
+
+        registry.addRequest(
+            std::make_unique<HallRequest>(
+                1, 3, Direction::UP));
+
+        if (!controller.acceptRequest(1))
         {
-            throw std::logic_error(
-                "Cannot open elevator door");
+            throw std::runtime_error(
+                "Failed to accept request 1");
         }
 
-        elevator.setMotionState(
-            ElevatorState::DOOR_OPENING,
-            Direction::NONE);
-
-        log("Door opening started");
-
-        sensor.requestDoorOpening(
-            [&]()
-            {
-                if (!door.onOpeningComplete())
-                {
-                    throw std::logic_error(
-                        "Invalid door opening event");
-                }
-
-                elevator.setMotionState(
-                    ElevatorState::DOOR_OPEN,
-                    Direction::NONE);
-
-                log("Door fully open");
-
-                engine.schedule(
-                    Constants::DOOR_DWELL_TIME,
-
-                    [&]()
-                    {
-                        if (load.isOverloaded() ||
-                            !door.close())
-                        {
-                            log("Door closing blocked");
-
-                            return;
-                        }
-
-                        elevator.setMotionState(
-                            ElevatorState::DOOR_CLOSING,
-                            Direction::NONE);
-
-                        log("Door closing started");
-
-                        sensor.requestDoorClosing(
-                            [&]()
-                            {
-                                if (!door.onClosingComplete())
-                                {
-                                    throw std::logic_error(
-                                        "Invalid door closing event");
-                                }
-
-                                elevator.setMotionState(
-                                    ElevatorState::IDLE,
-                                    Direction::NONE);
-
-                                log("Door closed and locked");
-                                log("Elevator is IDLE");
-                            });
-                    });
-            });
-    };
+        // Advance until doors open at floor 3
+        engine.advance(SimTime{7500});
 
 
-    // =========================================
-    // Floor arrival callback
-    // =========================================
+        // =========================================
+        // TEST 2: PASSENGER BOARDING
+        // =========================================
 
-    std::function<void(int)> onFloorReached;
+        std::cout << "\n===== PASSENGER BOARDING =====\n";
 
-    onFloorReached = [&](int floor)
-    {
-        if (!safety.canMove() ||
-            !movement.onFloorReached(floor))
+        Passenger passenger(1, 80.0);
+
+        if (!controller.boardPassenger(passenger))
         {
-            movement.stop();
-
-            safety.reportFault(
-                FaultType::SYSTEM_FAULT);
-
-            elevator.setMotionState(
-                ElevatorState::OUT_OF_SERVICE,
-                Direction::NONE);
-
-            log("Movement stopped due to fault");
-
-            return;
+            throw std::runtime_error(
+                "Passenger boarding failed");
         }
 
-        elevator.updateFloor(floor);
+        // Passenger selects floor 6
+        registry.addRequest(
+            std::make_unique<CabinRequest>(
+                2, 6, 1));
 
-        std::cout << "["
-                  << engine.getCurrentTime().count()
-                  << " ms] Reached floor: "
-                  << elevator.getCurrentFloor()
+        if (!controller.acceptRequest(2))
+        {
+            throw std::runtime_error(
+                "Failed to accept request 2");
+        }
+
+
+        // =========================================
+        // TEST 3: ADDITIONAL HALL REQUESTS
+        // =========================================
+
+        std::cout << "\n===== ADDITIONAL REQUESTS =====\n";
+
+        registry.addRequest(
+            std::make_unique<HallRequest>(
+                3, 8, Direction::DOWN));
+
+        if (!controller.acceptRequest(3))
+        {
+            throw std::runtime_error(
+                "Failed to accept request 3");
+        }
+
+        registry.addRequest(
+            std::make_unique<HallRequest>(
+                4, 10, Direction::UP));
+
+        if (!controller.acceptRequest(4))
+        {
+            throw std::runtime_error(
+                "Failed to accept request 4");
+        }
+
+
+        // =========================================
+        // TEST 4: PASSENGER ALIGHTING
+        // =========================================
+
+        engine.advance(SimTime{15500});
+
+        if (!controller.removePassenger(1))
+        {
+            throw std::runtime_error(
+                "Passenger alighting failed");
+        }
+
+
+        // =========================================
+        // TEST 5: REMAINING SIMULATION
+        // =========================================
+
+        std::cout << "\n===== RUN SIMULATION =====\n";
+
+        engine.run();
+
+
+        // =========================================
+        // FINAL SYSTEM STATUS
+        // =========================================
+
+        std::cout << "\n===== FINAL STATUS =====\n";
+
+        std::cout << "Elevator ID: "
+                  << controller.getId()
                   << '\n';
 
-        if (movement.hasReachedTarget())
-        {
-            elevator.setMotionState(
-                ElevatorState::IDLE,
-                Direction::NONE);
+        std::cout << "Current floor: "
+                  << controller.getCurrentFloor()
+                  << '\n';
 
-            log("Destination reached");
+        std::cout << "Pending requests: "
+                  << controller.getPendingRequestCount()
+                  << '\n';
 
-            operateDoor();
-        }
-        else
-        {
-            sensor.requestFloorArrival(
-                movement.getExpectedNextFloor(),
-                onFloorReached);
-        }
-    };
+        std::cout << "Current load: "
+                  << controller.getCurrentLoadKg()
+                  << " kg\n";
 
+        std::cout << "Total simulation time: "
+                  << engine.getCurrentTime().count()
+                  << " ms\n";
 
-    // =========================================
-    // Start elevator movement
-    // =========================================
+        registry.removeCompletedRequests();
 
-    if (safety.canMove() &&
-        movement.startMoving(
-            elevator.getCurrentFloor(), 3))
-    {
-        elevator.setMotionState(
-            ElevatorState::MOVING_UP,
-            Direction::UP);
-
-        log("Elevator started moving");
-
-        sensor.requestFloorArrival(
-            movement.getExpectedNextFloor(),
-            onFloorReached);
+        std::cout << "Remaining registry requests: "
+                  << registry.getRequestCount()
+                  << '\n';
     }
+    catch (const std::exception& e)
+    {
+        std::cerr << "Error: "
+                  << e.what()
+                  << '\n';
 
-
-    // =========================================
-    // Execute simulation
-    // =========================================
-
-    engine.run();
-
-    std::cout << "\nSimulation completed in "
-              << engine.getCurrentTime().count()
-              << " simulated milliseconds\n";
+        return 1;
+    }
 
     return 0;
 }
