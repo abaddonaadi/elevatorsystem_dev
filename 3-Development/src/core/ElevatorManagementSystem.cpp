@@ -580,3 +580,25 @@ namespace ElevatorSystem
         registry.removeCompletedRequests();
     }
 }
+
+namespace ElevatorSystem
+{
+    ElevatorState
+    ElevatorManagementSystem::getElevatorState(
+        ElevatorId id)
+    {
+        return requireElevator(id).getState();
+    }
+
+    int ElevatorManagementSystem::getElevatorFloor(
+        ElevatorId id)
+    {
+        return requireElevator(id).getCurrentFloor();
+    }
+
+    double ElevatorManagementSystem::getElevatorLoad(
+        ElevatorId id)
+    {
+        return requireElevator(id).getCurrentLoadKg();
+    }
+}

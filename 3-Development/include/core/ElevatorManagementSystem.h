@@ -138,6 +138,14 @@ namespace ElevatorSystem
         std::size_t getPendingRequestCount() const;
 
         void cleanupCompletedRequests();
+
+        // Elevator information for passenger interaction
+
+        ElevatorState getElevatorState(ElevatorId id);
+
+        int getElevatorFloor(ElevatorId id);
+
+        double getElevatorLoad(ElevatorId id);
     };
 }
 

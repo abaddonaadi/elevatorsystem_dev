@@ -36,6 +36,9 @@ add_executable(elevator_system
     # Controllers
     src/controllers/ElevatorController.cpp
     src/controllers/RequestDispatcher.cpp
+
+    # User Interface
+    src/ui/CommandLineInterface.cpp
 )
 
 # Header file locations
